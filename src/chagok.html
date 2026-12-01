@@ -470,6 +470,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3{font-family:var(--font-head);margin:0;letter-spacing:-.01em}
 a{color:var(--primary)}
 .hidden{display:none!important}
+.demo-bar{max-width:1080px;margin:10px auto 0;padding:0 20px}
+.demo-bar .db-in{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:var(--soft);color:var(--soft-text);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;font-size:14px;line-height:1.5}
+.demo-bar .db-in b{font-weight:800}.demo-bar .db-tx{flex:1 1 320px}.demo-bar .db-act{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:640px){.demo-bar{padding:0 14px}}
 /* 레이아웃: 왼쪽 메뉴 + 본문 */
 .shell{display:flex;align-items:flex-start;min-height:100vh}
 .side{position:sticky;top:16px;margin:16px 0 16px 16px;width:244px;flex:none;height:calc(100vh - 32px);background:var(--header-bg);color:var(--header-text);border:1px solid var(--header-border);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;padding:18px 12px 12px;z-index:20;overflow:auto;scrollbar-width:none}
@@ -1002,6 +1006,7 @@ html[data-theme="aurora"] .memo.c-purple{background:linear-gradient(135deg,rgba(
 </aside>
 <div class="content">
   <div class="topbar"><h2 class="page-title" id="pageTitle"></h2><span class="sp"></span><button class="search-pill" data-action="cmdk" type="button" title="검색·명령 (Ctrl+K)"><span>🔍</span><span class="st">검색하거나 기능 실행…</span><kbd class="kbd-k">Ctrl K</kbd></button></div>
+  <div class="demo-bar hidden" id="demoBar" role="note"></div>
   <div class="banner-area" id="bannerArea"></div>
   <main id="main"></main>
   <div class="seat-host hidden" id="seatHost"></div>
@@ -1036,6 +1041,10 @@ html[data-theme="aurora"] .memo.c-purple{background:linear-gradient(135deg,rgba(
 /* ---------- 공통 도구 ---------- */
 const $ = (s, r = document) => r.querySelector(s);
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
+/* 체험판: 주소 끝에 ?demo 를 붙여 열면(예: …/chagok/?demo) 예시 업무가 무작위로 들어 있는 체험용 차곡이 열려요.
+   체험판은 저장 공간 이름을 따로 써서, 같은 브라우저의 실제 차곡 내용과 절대 섞이지 않아요. */
+const DEMO = (() => { try { return new URLSearchParams(location.search).has('demo'); } catch (e) { return false; } })();
+const LSK = k => DEMO ? 'demo:' + k : k;
 const pad = n => String(n).padStart(2, '0');
 const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -1533,12 +1542,12 @@ const Reader = (() => {
    3. 저장소
    ========================================================= */
 const Store = {
-  mode: 'memory', db: null, KEY: 'todo-organizer-state',
+  mode: 'memory', db: null, KEY: DEMO ? 'todo-organizer-demo-state' : 'todo-organizer-state',
   async open() {
     try {
       if (!('indexedDB' in window) || !indexedDB) throw 0;
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('todo-organizer', 1);
+        const r = indexedDB.open(DEMO ? 'todo-organizer-demo' : 'todo-organizer', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('kv');
         r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
         setTimeout(() => rej(new Error('timeout')), 4000);
@@ -1558,14 +1567,14 @@ const Store = {
   async getKV(key) {
     try {
       if (this.mode === 'idb') return await new Promise((res, rej) => { const q = this.db.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => rej(q.error); });
-      if (this.mode === 'ls') return localStorage.getItem(key);
+      if (this.mode === 'ls') return localStorage.getItem(LSK(key));
     } catch (e) { console.warn(e); }
     return this.mem ? (this.mem[key] == null ? null : this.mem[key]) : null;
   },
   async putKV(key, val) {
     try {
       if (this.mode === 'idb') return await new Promise((res, rej) => { const tx = this.db.transaction('kv', 'readwrite'); const os = tx.objectStore('kv'); if (val == null) os.delete(key); else os.put(val, key); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); });
-      if (this.mode === 'ls') { if (val == null) localStorage.removeItem(key); else localStorage.setItem(key, val); return true; }
+      if (this.mode === 'ls') { if (val == null) localStorage.removeItem(LSK(key)); else localStorage.setItem(LSK(key), val); return true; }
       this.mem = this.mem || {}; this.mem[key] = val; return true;
     } catch (e) { console.warn(e); toast('저장 공간이 부족해요. 자리 배치 사진을 줄이거나 백업해 주세요.'); }
     return false;
@@ -1585,7 +1594,7 @@ const ImgStore = {
   async open() {
     try {
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('chagok-images', 1);
+        const r = indexedDB.open(DEMO ? 'chagok-images-demo' : 'chagok-images', 1);
         r.onupgradeneeded = () => r.result.createObjectStore('img');
         r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
         setTimeout(() => rej(new Error('timeout')), 4000);
@@ -1932,7 +1941,7 @@ function setLogoFromFile(file) {
   img.onerror = () => { URL.revokeObjectURL(url); toast('그림을 열지 못했어요.'); };
   img.src = url;
 }
-const APP_VERSION = '1.9';
+const APP_VERSION = '1.9.1';
 const HOME_URL = 'https://shimhuncheol.github.io/chagok/';
 const PAGE_TITLE = { input: '자료 넣기', review: '확인하기', todo: '할 일 보기', library: '자료함', school: '학교 정보', seats: '자리 배치', pick: '달리기 뽑기', meet: '일정 협의', memo: '메모', backup: '백업·정리' };
 const TABS = ['input', 'review', 'todo', 'library', 'school', 'seats', 'pick', 'meet', 'memo', 'backup'];
@@ -4291,6 +4300,7 @@ function onAction(e) {
     case 'logo-pick': $('#logoInput').click(); break;
     case 'logo-reset': S.settings.logo = ''; commit(); toast('기본 로고로 돌렸어요.'); break;
     case 'backup-now': exportBackup(); break;
+    case 'demo-reseed': if (DEMO) { seedDemo(); UI.newIds = new Set(); go('todo'); toast('새 예시 업무로 바꿨어요.'); } break;
     case 'backup-load': $('#backupInput').click(); break;
     case 'hide-banner': UI.bannerHidden = true; renderBanner(); break;
     case 'clean-backed': cleanBacked(); break;
@@ -4384,7 +4394,7 @@ setInterval(() => { if (todayKey() !== lastDay) { lastDay = todayKey(); UI.refDa
    ========================================================= */
 /* ---------- 앱 설치(PWA) · 오프라인: 웹 주소(https)로 열었을 때만 켜져요 ---------- */
 (async function pwa() {
-  if (!/^https?:$/.test(location.protocol)) return;
+  if (DEMO || !/^https?:$/.test(location.protocol)) return;
   try { const r = await fetch('manifest.webmanifest', { method: 'HEAD', cache: 'no-store' }); if (!r.ok) return; } catch (e) { return; }
   const add = (rel, href) => { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.appendChild(l); };
   add('manifest', 'manifest.webmanifest'); add('apple-touch-icon', 'icons/apple-touch-icon.png');
@@ -4396,6 +4406,63 @@ async function doInstall() {
   if (!UI.installEvt) { toast('브라우저 메뉴의 \'앱 설치\'(아이폰은 공유 → 홈 화면에 추가)로 설치할 수 있어요.'); return; }
   UI.installEvt.prompt(); try { await UI.installEvt.userChoice; } catch (e) { } UI.installEvt = null; $('#installBtn').classList.add('hidden');
 }
+/* ---------- 체험판: 무작위 예시 업무 넣기 ----------
+   실제 공문·메신저처럼 쓴 예시 글을 차곡의 할 일 찾기 엔진(organize)에 그대로 넣어 할 일을 만들어요.
+   날짜는 오늘을 기준으로 정해져서 언제 열어도 '이번 주·다음 주' 일처럼 보여요. 이름·학교는 모두 가상이에요. */
+function demoDay(n) { const d = new Date(); let k = 0; while (k < n || d.getDay() === 0 || d.getDay() === 6) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) k++; } return d; }
+function demoFmt(n) { const d = demoDay(n); return `${d.getMonth() + 1}. ${d.getDate()}.(${WD[d.getDay()]})`; }
+function demoPast(n) { const d = new Date(); let k = 0; while (k < n) { d.setDate(d.getDate() - 1); if (d.getDay() !== 0 && d.getDay() !== 6) k++; } return `${d.getMonth() + 1}. ${d.getDate()}.(${WD[d.getDay()]})`; }
+/* 오늘 할 일·놓친 일도 꼭 몇 개 보이도록 따로 둔 예시 */
+const DEMO_TODAY = [
+  ['주간 업무 계획', D => `[교무부] 다음 주 주간 업무 계획 입력: ${D(0)} 15:00까지`],
+  ['학년 부장 회의', D => `${D(0)} 16:00 학년 부장 회의 (교무실)`],
+  ['급식 모니터링', D => `[영양실] 학급 급식 모니터링지 제출: ${D(0)}까지`],
+  ['출결 확인', D => `[교무부] 이번 달 학급 출결 확인 및 결재: ${D(0)}까지`],
+];
+const DEMO_PAST = [
+  ['안전 점검표', P => `[행정실] 교실 안전 점검표 제출: ${P(1)}까지`],
+  ['독서 행사 신청', P => `[도서관] 학급별 독서 행사 신청서 제출: ${P(2)}까지`],
+];
+const DEMO_POOL = [
+  ['교육과정 평가 설문 안내', D => `[교무부] 2026학년도 학교 교육과정 평가 설문 실시 안내\n1. 학생·학부모 설문 기간: ${D(1)} ~ ${D(5)}\n2. 학년별 설문 결과 제출: ${D(6)}까지`],
+  ['동학년 협의회', D => `내일 14:30 동학년 협의회 (학년 연구실)\n학년말 행사 일정 정해요 :)`],
+  ['교직원 연수 안내', D => `[연구부] 교직원 연수 안내\n- 교직원 연수(디지털 교육 활용): ${D(3)} 15:00~16:30, 시청각실\n- 연수 소감문 제출: ${D(5)}까지`],
+  ['생활기록부 점검', D => `[교무부] 학년말 학교생활기록부 점검\n- 학교생활기록부 1차 점검 마감: ${D(4)}\n- 학교생활기록부 2차 점검 제출: ${D(9)} 16:00까지`],
+  ['방과후 만족도 조사', D => `[방과후] 방과후학교 만족도 조사 결과 제출: ${D(4)}까지`],
+  ['겨울방학 가정통신문', D => `[생활교육부] 겨울방학 생활 안내\n- 겨울방학 생활 안내 가정통신문 발송: ${D(6)}\n- 학급별 회신서 취합: ${D(8)}까지`],
+  ['학교폭력 예방교육 결과', D => `[생활교육부] 학교폭력 예방교육 결과 보고: ${D(2)}까지`],
+  ['학부모 공개수업', D => `[교무부] 학부모 공개수업 안내\n- 학부모 공개수업: ${D(7)} 09:00~09:40\n- 공개수업 지도안 제출: ${D(4)}까지`],
+  ['교실 비품 점검', D => `교실 비품 점검표 제출: 다음 주 금요일까지`],
+  ['성적 처리 일정', D => `[교무부] 학년말 성적 처리 일정\n1. 교과 평가 입력 마감: ${D(8)}\n2. 학년 협의회(성적 확인): ${D(9)} 14:40`],
+  ['독감 예방접종 회신', D => `[보건실] 독감 예방접종 회신서 제출: ${D(2)}까지`],
+  ['체험학습 사전 답사', D => `학년 현장체험학습 사전 답사 출발: ${D(5)} 13:00`],
+  ['정보 보안 점검', D => `[정보부] 개인 PC 정보 보안 자가 점검표 제출: ${D(3)}까지`],
+  ['학년 교육과정 협의회', D => `모레 15:00 학년 교육과정 협의회 (회의실)\n반별 내년 교육과정 의견 한 가지씩 준비해 주세요.`],
+  ['도서관 장서 점검', D => `[도서관] 장서 점검 안내\n- 도서관 장서 점검(대출 중지): ${D(3)} ~ ${D(4)}\n- 학급 문고 반납: ${D(2)}까지`],
+  ['교원능력개발평가', D => `[교무부] 교원능력개발평가 학생 만족도 조사: ${D(1)} ~ ${D(6)}`],
+];
+function seedDemo() {
+  const pool = DEMO_POOL.slice(); for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const keep = S.settings; S = defaultState(); S.settings = Object.assign(defaultState().settings, keep || {}, { lastBackupAt: new Date().toISOString(), autoSave: true });
+  const now = nowIso(), ref = todayKey();
+  const pick = (a, n) => a.slice().sort(() => Math.random() - .5).slice(0, n);
+  const list = [...pick(DEMO_TODAY, 2).map(x => [x[0], x[1], demoFmt]), ...pick(DEMO_PAST, 1).map(x => [x[0], x[1], demoPast]), ...pool.slice(0, 5 + Math.floor(Math.random() * 3)).map(x => [x[0], x[1], demoFmt])];
+  list.forEach(([name, make, fmt], i) => {
+    const text = make(fmt).trim();
+    const src = { id: uid(), name, text, hash: hashText(text), addedAt: now, refDate: ref, backedUpAt: null, img: null };
+    const cands = organize(text, ref, name).filter(c => c.checked && (c.title || '').trim());
+    if (!cands.length) return;
+    S.sources.push(src);
+    cands.forEach(c => { c.sourceId = src.id; const t = makeTask(c, now); if (i % 4 === 3 && Math.random() < .7) { t.status = 'done'; t.doneAt = now; } S.tasks.push(t); });
+  });
+  UI.draft = { text: DEMO_POOL[Math.floor(Math.random() * DEMO_POOL.length)][1](demoFmt), name: '', cands: [] }; organizePaste(true);
+  Store.save(S);
+}
+function renderDemoBar() {
+  const el = $('#demoBar'); if (!el || !DEMO) return;
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="db-in"><div class="db-tx">🧪 <b>차곡 체험판</b>이에요. 학교에서 흔히 받는 예시 업무가 무작위로 들어 있어요. 자유롭게 눌러 보세요 — 여기서 한 일은 체험판에만 남고, 실제 차곡에는 섞이지 않아요. <b>자료 넣기</b>에는 예시 공문도 붙여 두었어요.</div><div class="db-act"><button type="button" class="btn line sm" data-action="demo-reseed">🎲 새 예시로 바꾸기</button><a class="btn pri sm" href="${HOME_URL}" target="_blank" rel="noopener">실제 차곡 열기 ↗</a></div></div>`;
+}
 (async function init() {
   await Store.open(); await ImgStore.open();
   const saved = await Store.load();
@@ -4404,9 +4471,10 @@ async function doInstall() {
     S.settings = Object.assign(defaultState().settings, saved.settings || {});
     if (!saved.settings || !saved.settings.brand || saved.settings.brand < 3) { S.settings.theme = 'onam'; S.settings.brand = 3; Store.save(S); }
   }
+  if (DEMO) { seedDemo(); renderDemoBar(); document.title = '차곡 체험판'; }
   setTimeout(gcImages, 4000);
   const h = location.hash.slice(1);
-  UI.tab = TABS.includes(h) ? h : (S.pending.length ? 'review' : S.tasks.length ? 'todo' : 'input');
+  UI.tab = TABS.includes(h) ? h : DEMO ? 'todo' : (S.pending.length ? 'review' : S.tasks.length ? 'todo' : 'input');
   UI.anim = 'page';
   render();
 })();
